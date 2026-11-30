@@ -1,0 +1,100 @@
+### Day 61 - JWT authentication tests (VS Code "REST Client" extension)
+### Run the requests IN ORDER, top to bottom. Tokens are chained automatically (no pasting).
+@host = http://localhost:3000/api
+@email = demo.student@campus.edu
+@password = Password123!
+
+### 1. Register valid user -> 201, safe details only (no passwordHash / refreshHash)
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "{{password}}" }
+
+### 2. Register same email again -> 409
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "{{password}}" }
+
+### 3. Invalid email / short password -> 400
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "not-an-email", "password": "short" }
+
+### 4. Register with a roles field -> 400 (no privilege escalation)
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "sneaky@campus.edu", "password": "{{password}}", "roles": ["admin"] }
+
+### 5. Login correct credentials -> 200 + accessToken + refreshToken
+# @name login
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "{{password}}" }
+
+@access1 = {{login.response.body.accessToken}}
+@refresh1 = {{login.response.body.refreshToken}}
+
+### 6. Wrong password -> 401 "Invalid credentials"
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "{{email}}", "password": "WrongPass123!" }
+
+### 7. Unknown email -> 401, SAME message as test 6
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "nobody@campus.edu", "password": "{{password}}" }
+
+### 8. /auth/me without token -> 401
+GET {{host}}/auth/me
+
+### 9. /auth/me with valid token -> 200
+GET {{host}}/auth/me
+Authorization: Bearer {{access1}}
+
+### 10. /auth/me with TAMPERED token -> 401 (last characters changed)
+GET {{host}}/auth/me
+Authorization: Bearer {{access1}}x
+
+### 11. Refresh with current refresh token -> 200, NEW pair
+# @name refresh
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{refresh1}}" }
+
+@access2 = {{refresh.response.body.accessToken}}
+@refresh2 = {{refresh.response.body.refreshToken}}
+
+### 12. Reuse the OLD refresh token (refresh1) -> 401
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{refresh1}}" }
+
+### 14. Logout without access token -> 401
+POST {{host}}/auth/logout
+
+### 13a. Logout with access token -> 200
+POST {{host}}/auth/logout
+Authorization: Bearer {{access2}}
+
+### 13b. Refresh with the latest refresh token after logout -> 401
+POST {{host}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{refresh2}}" }
+
+### 15. Public routes still work with no token: events list -> 200
+GET {{host}}/events
+
+### Create event WITHOUT token -> 401  (API key is gone; JWT is required now)
+POST {{host}}/events
+Content-Type: application/json
+
+{ "title": "Test", "description": "d", "category": "technology", "location": "Main Hall", "eventDate": "2027-01-20" }
