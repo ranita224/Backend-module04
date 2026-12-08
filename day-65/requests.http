@@ -1,0 +1,97 @@
+### Install the "REST Client" extension in VS Code, then click "Send Request" above each request.
+@baseUrl = http://localhost:3000/api
+
+### Login first (event reads now require a signed-in user)
+# @name login
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{ "email": "student@campus.edu", "password": "Password123!" }
+
+@token = {{login.response.body.accessToken}}
+
+### 1. Get all events (default page 1, limit 5)
+GET {{baseUrl}}/events
+Authorization: Bearer {{token}}
+
+### 2. Filter by category
+GET {{baseUrl}}/events?category=technology
+Authorization: Bearer {{token}}
+
+### 3. Filter by publication status
+GET {{baseUrl}}/events?isPublished=true
+Authorization: Bearer {{token}}
+
+### 4. Sort and paginate
+GET {{baseUrl}}/events?sortBy=eventDate&order=asc&page=2&limit=2
+Authorization: Bearer {{token}}
+
+### 5. Upcoming events
+GET {{baseUrl}}/events/upcoming
+Authorization: Bearer {{token}}
+
+### 6. Existing event
+GET {{baseUrl}}/events/evt-101
+Authorization: Bearer {{token}}
+
+### 7. Missing event -> 404
+GET {{baseUrl}}/events/not-real
+Authorization: Bearer {{token}}
+
+### 8. Sessions of an event
+GET {{baseUrl}}/events/evt-101/sessions
+Authorization: Bearer {{token}}
+
+### 9. One session under its event
+GET {{baseUrl}}/events/evt-101/sessions/ses-201
+Authorization: Bearer {{token}}
+
+### 9b. Session that belongs to a DIFFERENT event -> 404
+GET {{baseUrl}}/events/evt-101/sessions/ses-204
+Authorization: Bearer {{token}}
+
+### 10. Create a valid event -> 201
+POST {{baseUrl}}/events
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "title": "Intro to Cloud Computing",
+  "description": "A beginner-friendly campus workshop.",
+  "location": "Engineering Block, Room 2",
+  "eventDate": "2026-12-04T09:00:00.000Z",
+  "category": "technology",
+  "isPublished": true
+}
+
+### 11. Create an event with a missing title -> 400
+POST {{baseUrl}}/events
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "description": "No title here.",
+  "location": "Main Hall",
+  "eventDate": "2026-12-04T09:00:00.000Z",
+  "category": "technology"
+}
+
+### Extra: invalid sort field -> 400
+GET {{baseUrl}}/events?sortBy=price
+Authorization: Bearer {{token}}
+
+### Extra: invalid page -> 400
+GET {{baseUrl}}/events?page=abc
+Authorization: Bearer {{token}}
+
+### Extra (stretch): search, date range, location, published
+GET {{baseUrl}}/events?search=hack
+Authorization: Bearer {{token}}
+###
+GET {{baseUrl}}/events?dateFrom=2026-12-01&dateTo=2026-12-31
+Authorization: Bearer {{token}}
+###
+GET {{baseUrl}}/events?location=main
+Authorization: Bearer {{token}}
+###
+GET {{baseUrl}}/events/published

@@ -1,0 +1,134 @@
+### Day 62 - authorization tests (VS Code "REST Client" extension). Run the 4 logins first.
+@host = http://localhost:3000/api
+
+### LOGIN: ADMIN (user-1)
+# @name loginAdmin
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "admin@campus.edu", "password": "Password123!" }
+
+### LOGIN: ORGANIZER user-10
+# @name loginOrg10
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "organizer1@campus.edu", "password": "Password123!" }
+
+### LOGIN: ORGANIZER user-20
+# @name loginOrg20
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "organizer2@campus.edu", "password": "Password123!" }
+
+### LOGIN: STUDENT user-30
+# @name loginStudent
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "student@campus.edu", "password": "Password123!" }
+
+@admin = {{loginAdmin.response.body.accessToken}}
+@org10 = {{loginOrg10.response.body.accessToken}}
+@org20 = {{loginOrg20.response.body.accessToken}}
+@student = {{loginStudent.response.body.accessToken}}
+
+### 1. ADMIN updates evt-102 -> 200
+PATCH {{host}}/events/evt-102
+Authorization: Bearer {{admin}}
+Content-Type: application/json
+
+{ "title": "Annual Campus Hackathon (edited by admin)" }
+
+### 2. Organizer user-10 updates OWN evt-101 -> 200
+PATCH {{host}}/events/evt-101
+Authorization: Bearer {{org10}}
+Content-Type: application/json
+
+{ "location": "Engineering Block, Room 5" }
+
+### 3. Organizer user-10 updates evt-102 (owned by user-20) -> 404
+PATCH {{host}}/events/evt-102
+Authorization: Bearer {{org10}}
+Content-Type: application/json
+
+{ "title": "Trying to hijack" }
+
+### 4. STUDENT updates evt-101 -> 403
+PATCH {{host}}/events/evt-101
+Authorization: Bearer {{student}}
+Content-Type: application/json
+
+{ "title": "Student edit" }
+
+### 5. Organizer user-10 updates session under OWN evt-101 -> 200
+PATCH {{host}}/events/evt-101/sessions/ses-201
+Authorization: Bearer {{org10}}
+Content-Type: application/json
+
+{ "room": "Room 7" }
+
+### 6. Organizer user-10 updates session under evt-102 -> 404
+PATCH {{host}}/events/evt-102/sessions/ses-204
+Authorization: Bearer {{org10}}
+Content-Type: application/json
+
+{ "room": "Room 7" }
+
+### 7. STUDENT updates a session -> 403
+PATCH {{host}}/events/evt-101/sessions/ses-201
+Authorization: Bearer {{student}}
+Content-Type: application/json
+
+{ "room": "Room 7" }
+
+### 8. Event ID that does not exist -> 404
+PATCH {{host}}/events/evt-999
+Authorization: Bearer {{admin}}
+Content-Type: application/json
+
+{ "title": "Ghost" }
+
+### 9. Session belongs to a DIFFERENT event than the URL (ses-204 is in evt-102) -> 404
+PATCH {{host}}/events/evt-101/sessions/ses-204
+Authorization: Bearer {{admin}}
+Content-Type: application/json
+
+{ "room": "Room 7" }
+
+### Extra: organizerId in body is rejected -> 400
+PATCH {{host}}/events/evt-101
+Authorization: Bearer {{org10}}
+Content-Type: application/json
+
+{ "organizerId": "user-10" }
+
+### Extra: no token -> 401
+PATCH {{host}}/events/evt-101
+Content-Type: application/json
+
+{ "title": "x" }
+
+### View 1: draft evt-108 as STUDENT -> 404 (hidden)
+GET {{host}}/events/evt-108
+Authorization: Bearer {{student}}
+
+### View 2: draft evt-108 as its owner user-10 -> 200
+GET {{host}}/events/evt-108
+Authorization: Bearer {{org10}}
+
+### View 3: draft evt-108 as other organizer user-20 -> 404
+GET {{host}}/events/evt-108
+Authorization: Bearer {{org20}}
+
+### View 4: draft evt-108 as ADMIN -> 200
+GET {{host}}/events/evt-108
+Authorization: Bearer {{admin}}
+
+### View 5: list as STUDENT - evt-108 is not in the list
+GET {{host}}/events?limit=100
+Authorization: Bearer {{student}}
+
+### View 6: read without a token -> 401
+GET {{host}}/events/evt-101
