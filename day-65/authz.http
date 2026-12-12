@@ -1,4 +1,4 @@
-### Day 62 - authorization tests (VS Code "REST Client" extension). Run the 4 logins first.
+### Day 65 - authorization tests (VS Code "REST Client" extension). Run the 4 logins first.
 @host = http://localhost:3000/api
 
 ### LOGIN: ADMIN (user-1)

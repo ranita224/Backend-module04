@@ -1,6 +1,6 @@
-# Campus Events API (CodeOps Day 56 + Day 62 authorization)
+# Campus Events API (CodeOps Day 56 + Day 65 authorization)
 
-## Day 62 - Authorization note
+## Day 65 - Authorization note
 
 **Roles.** `ADMIN` manages every event and session. `ORGANIZER` creates events and manages only the events they own
 (and the sessions of those events). `STUDENT` can only read published events and their sessions.
