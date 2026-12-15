@@ -1,0 +1,21 @@
+# dependencies and build output
+node_modules
+dist
+*.tsbuildinfo
+
+# secrets: NEVER commit
+.env
+.env.*
+!.env.example
+
+# runtime files
+uploads/
+logs
+*.log
+coverage
+
+# editors / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store

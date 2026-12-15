@@ -1,4 +1,4 @@
-# Day 62 - Campus Fair authorization
+# Day 65 - Campus Fair authorization
 
 Authentication (JWT) is unchanged. This adds **who may do what to which event/session**.
 
