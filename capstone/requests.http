@@ -1,0 +1,104 @@
+### Campus Events Hub: VS Code "REST Client" requests. Run the login first.
+@host = http://localhost:3000/api
+
+### Health (public)
+GET {{host}}/health
+
+### Register a student
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "me@campus.edu", "password": "StrongPass123", "fullName": "My Name" }
+
+### Login as organizer (demo data)
+# @name loginOrganizer
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "organizer@campus.edu", "password": "ChangeMe123" }
+
+###
+@organizerToken = {{loginOrganizer.response.body.data.accessToken}}
+
+### Login as student
+# @name loginStudent
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{ "email": "student@campus.edu", "password": "ChangeMe123" }
+
+###
+@studentToken = {{loginStudent.response.body.data.accessToken}}
+
+### List events (student)
+GET {{host}}/events?upcoming=true&sortBy=startsAt&limit=5
+Authorization: Bearer {{studentToken}}
+
+### Create an event (organizer)
+# @name createEvent
+POST {{host}}/events
+Authorization: Bearer {{organizerToken}}
+Content-Type: application/json
+
+{
+  "title": "Robotics Open Day",
+  "description": "See student robots in action and try building one yourself.",
+  "category": "technology",
+  "location": "Lab 3",
+  "startsAt": "2027-06-01T10:00:00Z",
+  "capacity": 2
+}
+
+###
+@eventId = {{createEvent.response.body.data.id}}
+
+### Publish it
+PATCH {{host}}/events/{{eventId}}
+Authorization: Bearer {{organizerToken}}
+Content-Type: application/json
+
+{ "status": "published" }
+
+### Student takes a seat
+POST {{host}}/events/{{eventId}}/registrations
+Authorization: Bearer {{studentToken}}
+
+### Student tries to create an event (expect 403)
+POST {{host}}/events
+Authorization: Bearer {{studentToken}}
+Content-Type: application/json
+
+{ "title": "Nope" }
+
+### Attendee list (organizer)
+GET {{host}}/events/{{eventId}}/registrations
+Authorization: Bearer {{organizerToken}}
+
+### Upload a poster (put any small JPG/PNG next to this file)
+POST {{host}}/events/{{eventId}}/poster
+Authorization: Bearer {{organizerToken}}
+Content-Type: multipart/form-data; boundary=X
+
+--X
+Content-Disposition: form-data; name="file"; filename="poster.png"
+Content-Type: image/png
+
+< ./poster.png
+--X--
+
+### Download thumbnail
+GET {{host}}/events/{{eventId}}/poster?size=thumb
+Authorization: Bearer {{studentToken}}
+
+### AI description (organizer)
+POST {{host}}/ai/event-description
+Authorization: Bearer {{organizerToken}}
+Content-Type: application/json
+
+{ "title": "Robotics Open Day", "category": "technology", "keyPoints": ["Hands-on", "Free pizza"] }
+
+### Validation error example (expect 400 with details)
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{ "email": "nope", "password": "123", "role": "admin" }
