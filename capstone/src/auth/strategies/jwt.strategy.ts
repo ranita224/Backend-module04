@@ -24,12 +24,12 @@ export class JwtStrategy extends PassportStrategy(Strategy, 'jwt') {
   }
 
   /**
-   * The role is read from the user store on every request, NOT from the token.
+   * The role is read from the database on every request, NOT from the token.
    * So deleting a user or demoting an admin takes effect immediately instead of
    * after the token expires.
    */
-  validate(payload: AccessTokenPayload): AuthUser {
-    const user = this.users.findById(payload.sub);
+  async validate(payload: AccessTokenPayload): Promise<AuthUser> {
+    const user = await this.users.findById(payload.sub);
     if (!user) throw new UnauthorizedException('Invalid token');
     return { id: user.id, email: user.email, role: user.role };
   }

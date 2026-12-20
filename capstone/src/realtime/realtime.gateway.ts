@@ -80,7 +80,7 @@ export class RealtimeGateway
         secret: this.config.getOrThrow<string>('JWT_ACCESS_SECRET'),
         algorithms: ['HS256'],
       });
-      const user = this.users.findById(payload.sub);
+      const user = await this.users.findById(payload.sub);
       if (!user) throw new Error('unknown user');
       client.data.user = { id: user.id, email: user.email, role: user.role };
       this.logger.log(`Socket ${client.id} connected as ${user.id}`);
@@ -102,7 +102,7 @@ export class RealtimeGateway
   ) {
     const user = client.data.user;
     if (!user) throw new WsException('Unauthorized');
-    const event = this.events.getVisibleOrThrow(body.eventId, user); // same visibility rules as HTTP
+    const event = await this.events.getVisibleOrThrow(body.eventId, user); // same visibility rules as HTTP
     await client.join(room(event.id));
     return {
       ok: true,

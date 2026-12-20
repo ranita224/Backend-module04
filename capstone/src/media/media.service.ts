@@ -34,7 +34,7 @@ export class MediaService {
   }
 
   async savePoster(eventId: string, image: Buffer, user: AuthUser) {
-    this.events.getManageableOrThrow(eventId, user); // ownership BEFORE any disk work
+    await this.events.getManageableOrThrow(eventId, user); // ownership BEFORE any disk work
 
     let full: Buffer;
     let thumb: Buffer;
@@ -81,7 +81,7 @@ export class MediaService {
       writeFile(this.filePath(eventId, 'full'), full),
       writeFile(this.filePath(eventId, 'thumb'), thumb),
     ]);
-    this.events.markPosterUploaded(eventId);
+    await this.events.markPosterUploaded(eventId);
     this.logger.log(
       `Poster stored for event ${eventId} (${full.length} + ${thumb.length} bytes)`,
     );
@@ -99,7 +99,7 @@ export class MediaService {
     size: PosterSize,
     user: AuthUser,
   ): Promise<Buffer> {
-    const event = this.events.getVisibleOrThrow(eventId, user);
+    const event = await this.events.getVisibleOrThrow(eventId, user);
     if (!event.hasPoster)
       throw new NotFoundException('This event has no poster');
     try {

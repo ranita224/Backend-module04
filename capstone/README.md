@@ -1,17 +1,32 @@
 # Campus Events Hub API
 
-Built by **ranita224**
-
 NestJS capstone project. A backend where **organizers** publish campus events, **students** register for a seat,
 everyone sees **live seat counts**, organizers upload **posters**, and an **AI** helper drafts event descriptions.
 
-Data is stored **in memory** (Maps inside services), as allowed by the brief. Restarting the server resets it.
+Data is stored in **PostgreSQL** (via the `pg` driver, plain parameterised SQL). Restarting the server keeps the data.
+
+## Set up PostgreSQL (once)
+
+1. Install PostgreSQL and remember the password you chose for the `postgres` user.
+2. Create the databases. With **pgAdmin**: right-click *Databases* > *Create* > *Database*. Or with `psql`:
+
+```sql
+CREATE DATABASE campus_events;   -- the app's data
+CREATE DATABASE campus_test;     -- used only by `npm test` (its tables are wiped on every run)
+```
+
+3. Put your password in `.env` (next section) as `DATABASE_URL`.
+
+**You do not run any SQL for the tables.** At startup the app creates `users`, `events` and `registrations` if they
+are missing (`src/database/schema.ts`). Seeing them: pgAdmin > `campus_events` > Schemas > public > Tables, or
+`psql -d campus_events -c "SELECT * FROM events;"`.
 
 ## Quick start
 
 ```bash
 npm install
 cp .env.example .env        # Windows PowerShell: copy .env.example .env
+# edit .env: set DATABASE_URL=postgresql://postgres:YOUR_PASSWORD@localhost:5432/campus_events
 npm run start:dev
 ```
 
@@ -41,7 +56,7 @@ node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 |---|---|
 | `npm run start:dev` | run with auto-reload |
 | `npm run build` / `npm run start:prod` | compile to `dist/` and run it |
-| `npm test` | 80+ unit and end-to-end tests |
+| `npm test` | 90+ unit and end-to-end tests (needs the `campus_test` database) |
 | `npm run lint` | oxlint (0 warnings) |
 
 ## Environment variables
@@ -52,6 +67,9 @@ Validated at startup (`src/config/env.ts`). The app **refuses to boot** with mis
 |---|---|---|
 | `NODE_ENV` | development | `development`, `production` or `test` |
 | `PORT` | 3000 | HTTP port |
+| `DATABASE_URL` | required | `postgresql://USER:PASSWORD@HOST:PORT/DATABASE` |
+| `DATABASE_POOL_MAX` | 10 | maximum simultaneous database connections |
+| `DATABASE_SSL` | false | `true` for hosted databases that require SSL |
 | `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | required | 32+ chars, must differ |
 | `JWT_ACCESS_TTL_SECONDS` / `JWT_REFRESH_TTL_SECONDS` | 900 / 604800 | token lifetimes (15 min / 7 days) |
 | `BCRYPT_ROUNDS` | 12 | password hashing cost |
@@ -71,9 +89,10 @@ Validated at startup (`src/config/env.ts`). The app **refuses to boot** with mis
 src/
   main.ts, app.setup.ts, app.module.ts   bootstrap, helmet/CORS/Swagger, global guards/pipe/filter/interceptor
   config/        env validation
+  database/      PostgreSQL pool, schema (tables + constraints), demo-data seeding
   common/        middleware, exception filter, response interceptor, pagination, domain events
   auth/          register, login, refresh, logout, JWT strategy, guards, decorators
-  users/         user store, /users/me, admin user management
+  users/         users table, /users/me, admin user management
   events/        event CRUD + visibility/ownership policy + seat accounting
   registrations/ RSVP with capacity, attendee list
   media/         poster upload (size + magic-byte check + sharp)
@@ -169,13 +188,13 @@ socket.on('exception', (e) => console.log(e.message));
 | User enumeration | same 401 message for unknown email and wrong password; a dummy hash keeps timing equal |
 | Forged / expired / wrong-algorithm tokens | HS256 pinned, expiry enforced (15 min), separate secrets for access and refresh tokens |
 | Stolen refresh token | rotation on every refresh; reusing an old token revokes the session; stored only as sha256 |
-| Role changes not applying | role is read from the user store on every request, not from the token |
+| Role changes not applying | role is read from the database on every request, not from the token |
 | Privilege escalation via body | `whitelist + forbidNonWhitelisted`: `role`, `organizerId`, etc. in a body give 400; new accounts are always students |
 | Unprotected routes | global JWT guard: every route is private unless it says `@Public()` |
 | Accessing other people's data (IDOR) | `EventPolicy`; hidden drafts answer 404 like missing ones; attendee lists only for owner/admin |
-| Injection / garbage input | DTO validation on every body and query; `ParseUUIDPipe` on ids; no SQL/HTML is built from input |
+| Injection / garbage input | DTO validation on every body and query; `ParseUUIDPipe` on ids; **every SQL query is parameterised** (`$1, $2`), sort columns come from a fixed whitelist, `LIKE` wildcards are escaped; no HTML is built from input |
 | Malicious file upload | 2 MB limit, magic-byte check (not extension, not Content-Type), sharp re-encodes to WebP (strips metadata and hidden payloads), pixel cap against decompression bombs, server-generated file names (no path traversal) |
-| Overselling seats (race condition) | seat check and write happen in one synchronous block, tested with 12 simultaneous requests |
+| Overselling seats (race condition) | one atomic `UPDATE ... WHERE seats_taken < capacity` inside a transaction, plus `CHECK (seats_taken <= capacity)` and `UNIQUE (event_id, user_id)` in the database; tested with 12 simultaneous requests |
 | AI abuse / cost / slowness | 5 calls/min, role-restricted, 8 s timeout, max 3 in flight, output cleaned and capped, prompt fences user text |
 | Prompt injection | user text is treated as data in `<event>` tags, angle brackets stripped, AI output is never executed or trusted |
 | XSS / clickjacking / sniffing | helmet headers (CSP, nosniff, frameguard, HSTS), API returns JSON only |
@@ -185,10 +204,14 @@ socket.on('exception', (e) => console.log(e.message));
 | WebSocket abuse | JWT checked at connection (token never in the URL), payloads validated, same visibility rules as HTTP |
 | Blocking the event loop | bcrypt, sharp, fetch and file I/O are all async; no synchronous heavy work in handlers |
 
-Known limits (deliberate, see `docs/DEFENSE.md`): in-memory data, rate-limit counters are per process, no CSRF
+Known limits (deliberate, see `docs/DEFENSE.md`): rate-limit counters are per process, no migration tool (the schema is
+created with `IF NOT EXISTS`), no CSRF
 protection needed because tokens are sent in headers (not cookies).
 
 ## Tests
 
 `npm test` runs unit tests (policy, magic-byte detection, exception filter, env validation, AI failure modes) and
-end-to-end tests that boot the full app (auth, RBAC, listing, concurrency, upload, WebSocket, rate limits).
+end-to-end tests that boot the full app against a real PostgreSQL test database (auth, RBAC, listing, concurrency,
+upload, WebSocket, rate limits, persistence across restarts, database constraints). The test run **wipes** the tables of
+`TEST_DATABASE_URL` (default `postgresql://postgres:postgres@localhost:5432/campus_test`) and refuses to run on any
+database whose name does not end in `_test`. If your password is not `postgres`, set `TEST_DATABASE_URL` first.

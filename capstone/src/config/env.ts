@@ -6,6 +6,9 @@
 export interface AppEnv {
   NODE_ENV: 'development' | 'production' | 'test';
   PORT: number;
+  DATABASE_URL: string;
+  DATABASE_POOL_MAX: number;
+  DATABASE_SSL: boolean;
   JWT_ACCESS_SECRET: string;
   JWT_REFRESH_SECRET: string;
   JWT_ACCESS_TTL_SECONDS: number;
@@ -63,6 +66,17 @@ function readBool(
   return String(value).toLowerCase() === 'true';
 }
 
+function readDatabaseUrl(raw: Record<string, unknown>): string {
+  const value = raw['DATABASE_URL'];
+  if (typeof value !== 'string' || !/^postgres(ql)?:\/\//.test(value)) {
+    throw new Error(
+      'DATABASE_URL is required and must look like ' +
+        'postgresql://USER:PASSWORD@localhost:5432/DATABASE_NAME',
+    );
+  }
+  return value;
+}
+
 function readSecret(raw: Record<string, unknown>, key: string): string {
   const value = raw[key];
   if (typeof value !== 'string' || value.length < MIN_SECRET_LENGTH) {
@@ -118,6 +132,9 @@ export function validateEnv(raw: Record<string, unknown>): AppEnv {
   return {
     NODE_ENV: nodeEnv as AppEnv['NODE_ENV'],
     PORT: readInt(raw, 'PORT', 3000, 1, 65535),
+    DATABASE_URL: readDatabaseUrl(raw),
+    DATABASE_POOL_MAX: readInt(raw, 'DATABASE_POOL_MAX', 10, 1, 100),
+    DATABASE_SSL: readBool(raw, 'DATABASE_SSL', false),
     JWT_ACCESS_SECRET: accessSecret,
     JWT_REFRESH_SECRET: refreshSecret,
     JWT_ACCESS_TTL_SECONDS: readInt(

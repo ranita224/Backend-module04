@@ -3,6 +3,11 @@ import { join } from 'node:path';
 
 // Test-only values. Real secrets live in .env, which is git-ignored.
 process.env.NODE_ENV = 'test';
+// Tests run against their OWN PostgreSQL database and WIPE its tables before every app start.
+// Never point this at your real data: helpers.ts refuses any database whose name does not end in "_test".
+process.env.DATABASE_URL =
+  process.env.TEST_DATABASE_URL ??
+  'postgresql://postgres:postgres@localhost:5432/campus_test';
 process.env.JWT_ACCESS_SECRET =
   'test-access-secret-0123456789-abcdefghijklmnop';
 process.env.JWT_REFRESH_SECRET =
