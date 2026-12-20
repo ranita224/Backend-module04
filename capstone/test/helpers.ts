@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import pg from 'pg';
 import request from 'supertest';
 
 export const PASSWORD = 'TestPass123';
@@ -10,7 +11,34 @@ export const ACCOUNTS = {
   student: 'student@campus.edu',
 } as const;
 
-export async function createApp(): Promise<INestApplication> {
+/**
+ * Gives every test file a clean database: creates the tables if needed, then empties them.
+ * Refuses to run unless the database name ends in "_test" (protects real data from a wrong URL).
+ */
+export async function resetDatabase(): Promise<void> {
+  const url = process.env.DATABASE_URL ?? '';
+  const dbName = new URL(url).pathname.replace(/^\//, '');
+  if (!dbName.endsWith('_test')) {
+    throw new Error(
+      `Refusing to wipe database "${dbName}": test databases must be named *_test`,
+    );
+  }
+  const { applySchema } = await import('../src/database/database.service.js');
+  const pool = new pg.Pool({ connectionString: url });
+  try {
+    await applySchema(pool);
+    await pool.query(
+      'TRUNCATE registrations, events, users RESTART IDENTITY CASCADE',
+    );
+  } finally {
+    await pool.end();
+  }
+}
+
+export async function createApp(
+  options: { reset?: boolean } = {},
+): Promise<INestApplication> {
+  if (options.reset !== false) await resetDatabase();
   // Imported lazily so a spec can change process.env before the app modules are evaluated.
   const { AppModule } = await import('../src/app.module.js');
   const { configureApp } = await import('../src/app.setup.js');

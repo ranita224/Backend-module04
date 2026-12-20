@@ -38,7 +38,7 @@ export class RegistrationsController {
     @Param('eventId', ParseUUIDPipe) eventId: string,
     @CurrentUser() user: AuthUser,
   ) {
-    this.registrations.cancel(eventId, user);
+    return this.registrations.cancel(eventId, user);
   }
 
   @Get('events/:eventId/registrations')

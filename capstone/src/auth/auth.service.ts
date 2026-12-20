@@ -37,7 +37,7 @@ export class AuthService {
   async register(dto: RegisterDto): Promise<PublicUser> {
     // bcrypt.hash is async (runs in libuv's thread pool) so it does not block the event loop.
     const passwordHash = await bcrypt.hash(dto.password, this.rounds);
-    const user = this.users.create({
+    const user = await this.users.create({
       email: dto.email,
       fullName: dto.fullName,
       passwordHash,
@@ -47,7 +47,7 @@ export class AuthService {
   }
 
   async login(dto: LoginDto): Promise<TokenPair> {
-    const user = this.users.findByEmail(dto.email);
+    const user = await this.users.findByEmail(dto.email);
     const hash = user ? user.passwordHash : await this.dummyHash;
     const passwordOk = await bcrypt.compare(dto.password, hash);
 
@@ -75,7 +75,7 @@ export class AuthService {
       throw invalid();
     }
 
-    const user = this.users.findById(userId);
+    const user = await this.users.findById(userId);
     if (!user || !user.refreshTokenHash) throw invalid();
 
     const presented = Buffer.from(sha256(presentedToken));
@@ -84,7 +84,7 @@ export class AuthService {
       presented.length === stored.length && timingSafeEqual(presented, stored);
     if (!matches) {
       // A valid-but-old token means it was already rotated: assume theft and end the session.
-      this.users.setRefreshTokenHash(user.id, null);
+      await this.users.setRefreshTokenHash(user.id, null);
       this.logger.warn(
         `Refresh token reuse detected for user ${user.id}; session revoked`,
       );
@@ -93,8 +93,8 @@ export class AuthService {
     return this.issueTokens(user); // rotation: the old refresh token stops working
   }
 
-  logout(userId: string): { message: string } {
-    this.users.setRefreshTokenHash(userId, null);
+  async logout(userId: string): Promise<{ message: string }> {
+    await this.users.setRefreshTokenHash(userId, null);
     return { message: 'Logged out' };
   }
 
@@ -124,7 +124,7 @@ export class AuthService {
     ]);
 
     // sha256, not bcrypt: a JWT is long and high-entropy, and bcrypt only reads the first 72 bytes.
-    this.users.setRefreshTokenHash(user.id, sha256(refreshToken));
+    await this.users.setRefreshTokenHash(user.id, sha256(refreshToken));
     return {
       accessToken,
       refreshToken,

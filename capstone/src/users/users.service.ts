@@ -3,113 +3,141 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  OnModuleInit,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import bcrypt from 'bcrypt';
 import { randomUUID } from 'node:crypto';
 import { Role } from '../auth/enums/role.enum.js';
-import { Paginated, paginate } from '../common/pagination.js';
-import { SEED_USERS } from './seed-users.js';
+import { Paginated } from '../common/pagination.js';
+import {
+  DatabaseService,
+  isUniqueViolation,
+  isUuid,
+} from '../database/database.service.js';
 import { PublicUser, User, toPublicUser } from './user.entity.js';
 
-/**
- * In-memory user store (a Map keyed by id, plus an email index).
- * With a real database this class becomes a repository; callers would only
- * have to add `await` because the method names and shapes stay the same.
- */
+/** One row of the `users` table (snake_case, as PostgreSQL stores it). */
+interface UserRow {
+  id: string;
+  email: string;
+  full_name: string;
+  role: Role;
+  password_hash: string;
+  refresh_token_hash: string | null;
+  created_at: Date;
+}
+
+const toUser = (row: UserRow): User => ({
+  id: row.id,
+  email: row.email,
+  fullName: row.full_name,
+  role: row.role,
+  passwordHash: row.password_hash,
+  refreshTokenHash: row.refresh_token_hash,
+  createdAt: row.created_at.toISOString(),
+});
+
+/** Repository for users: every method is now async because it talks to PostgreSQL. */
 @Injectable()
-export class UsersService implements OnModuleInit {
+export class UsersService {
   private readonly logger = new Logger(UsersService.name);
-  private readonly byId = new Map<string, User>();
-  private readonly idByEmail = new Map<string, string>();
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(private readonly db: DatabaseService) {}
 
-  async onModuleInit(): Promise<void> {
-    if (!this.config.get<boolean>('SEED_DEMO_DATA')) return;
-
-    const rounds = this.config.getOrThrow<number>('BCRYPT_ROUNDS');
-    const passwordHash = await bcrypt.hash(
-      this.config.getOrThrow<string>('SEED_PASSWORD'),
-      rounds,
+  async findByEmail(email: string): Promise<User | undefined> {
+    const [row] = await this.db.query<UserRow>(
+      'SELECT * FROM users WHERE email = $1',
+      [email],
     );
-    for (const seed of SEED_USERS) {
-      this.insert({
-        ...seed,
-        passwordHash,
-        refreshTokenHash: null,
-        createdAt: new Date().toISOString(),
-      });
-    }
-    this.logger.warn(
-      `Seeded ${SEED_USERS.length} demo users (SEED_DEMO_DATA=true)`,
+    return row ? toUser(row) : undefined;
+  }
+
+  async findById(id: string): Promise<User | undefined> {
+    if (!isUuid(id)) return undefined; // a malformed id can never match (and would make PostgreSQL throw)
+    const [row] = await this.db.query<UserRow>(
+      'SELECT * FROM users WHERE id = $1',
+      [id],
     );
+    return row ? toUser(row) : undefined;
   }
 
-  findByEmail(email: string): User | undefined {
-    const id = this.idByEmail.get(email);
-    return id ? this.byId.get(id) : undefined;
-  }
-
-  findById(id: string): User | undefined {
-    return this.byId.get(id);
-  }
-
-  getPublicById(id: string): PublicUser {
-    const user = this.byId.get(id);
+  async getPublicById(id: string): Promise<PublicUser> {
+    const user = await this.findById(id);
     if (!user) throw new NotFoundException('User not found');
     return toPublicUser(user);
   }
 
-  create(data: {
+  async create(data: {
     email: string;
     fullName: string;
     passwordHash: string;
-  }): User {
-    if (this.idByEmail.has(data.email)) {
-      throw new ConflictException('Email already registered');
+  }): Promise<User> {
+    try {
+      // New accounts are ALWAYS students. Only an admin can promote (see updateRole).
+      const [row] = await this.db.query<UserRow>(
+        `INSERT INTO users (id, email, full_name, role, password_hash)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING *`,
+        [
+          randomUUID(),
+          data.email,
+          data.fullName,
+          Role.STUDENT,
+          data.passwordHash,
+        ],
+      );
+      return toUser(row);
+    } catch (error) {
+      // The UNIQUE(email) constraint is the real guard: it also holds when two
+      // sign-ups with the same email arrive at the same instant.
+      if (isUniqueViolation(error)) {
+        throw new ConflictException('Email already registered');
+      }
+      throw error;
     }
-    // New accounts are ALWAYS students. Only an admin can promote (see updateRole).
-    return this.insert({
-      id: randomUUID(),
-      email: data.email,
-      fullName: data.fullName,
-      role: Role.STUDENT,
-      passwordHash: data.passwordHash,
-      refreshTokenHash: null,
-      createdAt: new Date().toISOString(),
-    });
   }
 
-  setRefreshTokenHash(id: string, hash: string | null): void {
-    const user = this.byId.get(id);
-    if (user) user.refreshTokenHash = hash;
+  async setRefreshTokenHash(id: string, hash: string | null): Promise<void> {
+    await this.db.query(
+      'UPDATE users SET refresh_token_hash = $2 WHERE id = $1',
+      [id, hash],
+    );
   }
 
-  list(page: number, limit: number): Paginated<PublicUser> {
-    const all = [...this.byId.values()]
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .map(toPublicUser);
-    return paginate(all, page, limit);
+  async list(page: number, limit: number): Promise<Paginated<PublicUser>> {
+    const [{ total }] = await this.db.query<{ total: number }>(
+      'SELECT count(*)::int AS total FROM users',
+    );
+    const rows = await this.db.query<UserRow>(
+      'SELECT * FROM users ORDER BY created_at, id LIMIT $1 OFFSET $2',
+      [limit, (page - 1) * limit],
+    );
+    return new Paginated(
+      rows.map((row) => toPublicUser(toUser(row))),
+      {
+        total,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    );
   }
 
-  updateRole(targetId: string, role: Role, actingAdminId: string): PublicUser {
-    const user = this.byId.get(targetId);
-    if (!user) throw new NotFoundException('User not found');
+  async updateRole(
+    targetId: string,
+    role: Role,
+    actingAdminId: string,
+  ): Promise<PublicUser> {
     if (targetId === actingAdminId) {
-      throw new ConflictException('You cannot change your own role');
+      const self = await this.findById(targetId);
+      if (self) throw new ConflictException('You cannot change your own role');
     }
-    user.role = role;
+    const [row] = await this.db.query<UserRow>(
+      'UPDATE users SET role = $2 WHERE id = $1 RETURNING *',
+      [targetId, role],
+    );
+    if (!row) throw new NotFoundException('User not found');
     this.logger.log(
       `Role of user ${targetId} changed to ${role} by ${actingAdminId}`,
     );
-    return toPublicUser(user);
-  }
-
-  private insert(user: User): User {
-    this.byId.set(user.id, user);
-    this.idByEmail.set(user.email, user.id);
-    return user;
+    return toPublicUser(toUser(row));
   }
 }

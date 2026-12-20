@@ -68,6 +68,6 @@ export class EventsController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
   ) {
-    this.events.remove(id, user);
+    return this.events.remove(id, user);
   }
 }

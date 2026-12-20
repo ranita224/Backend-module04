@@ -66,4 +66,26 @@ describe('EventPolicy', () => {
       expect(policy.canManage(user('owner', Role.STUDENT), e)).toBe(false);
     });
   });
+  describe('visibleSql (SQL twin of canView)', () => {
+    it('admins see everything, with no parameters', () => {
+      const params: unknown[] = [];
+      expect(policy.visibleSql(admin, params)).toBe('TRUE');
+      expect(params).toEqual([]);
+    });
+
+    it('organizers see non-drafts plus their own drafts (id passed as a parameter)', () => {
+      const params: unknown[] = ['earlier-param'];
+      const sql = policy.visibleSql(owner, params);
+      expect(sql).toContain("status <> 'draft'");
+      expect(sql).toContain('organizer_id = $2');
+      expect(params).toEqual(['earlier-param', 'owner']);
+    });
+
+    it('students see only non-drafts and the user id never appears in the SQL text', () => {
+      const params: unknown[] = [];
+      const sql = policy.visibleSql(user('s1', Role.STUDENT), params, 'e.');
+      expect(sql).toBe("e.status <> 'draft'");
+      expect(params).toEqual([]);
+    });
+  });
 });

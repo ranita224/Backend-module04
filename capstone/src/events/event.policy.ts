@@ -16,6 +16,21 @@ export class EventPolicy {
     return user.role === Role.ORGANIZER && event.organizerId === user.id;
   }
 
+  /**
+   * SQL twin of canView(): the SAME rule written as a WHERE fragment, so hidden events are
+   * filtered inside PostgreSQL and are never even counted in `total`.
+   * Values go into `params` and are referenced as $n (never pasted into the SQL text).
+   * `column` is a fixed, trusted prefix such as "e." (never user input).
+   */
+  visibleSql(user: AuthUser, params: unknown[], column = ''): string {
+    if (user.role === Role.ADMIN) return 'TRUE';
+    if (user.role === Role.ORGANIZER) {
+      params.push(user.id);
+      return `(${column}status <> 'draft' OR ${column}organizer_id = $${params.length})`;
+    }
+    return `${column}status <> 'draft'`;
+  }
+
   /** Admins manage everything; organizers manage only their own events; students manage nothing. */
   canManage(user: AuthUser, event: CampusEvent): boolean {
     if (user.role === Role.ADMIN) return true;
